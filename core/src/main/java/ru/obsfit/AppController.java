@@ -18,21 +18,24 @@ public final class AppController {
   }
 
   public boolean canNavigate(int delta) {
-    int i = index();
-    return i >= 0 && i + delta >= 0 && i + delta < state.notes.size();
+    return adjacentDate(delta) != null;
   }
 
   public void navigate(int delta) {
-    if (canNavigate(delta)) {
-      state.selected = state.notes.get(index() + delta).date;
+    var date = adjacentDate(delta);
+    if (date != null) {
+      state.selected = date;
       state.scrollY = 0;
     }
   }
 
-  private int index() {
-    for (int i = 0; i < state.notes.size(); i++)
-      if (state.notes.get(i).date.equals(state.selected)) return i;
-    return -1;
+  private LocalDate adjacentDate(int delta) {
+    LocalDate previous = null;
+    for (var note : state.notes) {
+      if (note.date.isBefore(state.selected)) previous = note.date;
+      else if (note.date.isAfter(state.selected)) return delta < 0 ? previous : note.date;
+    }
+    return delta < 0 ? previous : null;
   }
 
   public void day(VaultRepository.Snapshot day) {

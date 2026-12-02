@@ -50,19 +50,6 @@ public final class DayScreen {
   }
 
   public void render() {
-    if (state.notes.isEmpty()) {
-      ui.body.addView(ui.bold("Нет ежедневных заметок", 24, INK));
-      ui.body.addView(
-          ui.text(
-              "В Дневник/Хроника пока нет заметок с датами. Создайте день в Obsidian и нажмите ↻.",
-              16,
-              MUTED));
-      return;
-    }
-    if (state.day == null) {
-      ui.body.addView(ui.text("Загружаем день…", 18, MUTED));
-      return;
-    }
     LinearLayout dates = ui.row();
     MaterialButton prev = ui.navigation(false, "Предыдущая заметка", () -> actions.navigate(-1)),
         next = ui.navigation(true, "Следующая заметка", () -> actions.navigate(1));
@@ -92,6 +79,10 @@ public final class DayScreen {
     dates.addView(next, ui.actionLayout(48, 52));
     ui.body.addView(dates);
     ui.gap(ui.body, 20);
+    if (state.day == null) {
+      ui.body.addView(ui.text("На эту дату нет ежедневной заметки", 16, MUTED));
+      return;
+    }
     double total = state.day.day.total;
     double limit = state.day.day.dailyLimit;
     int color = total > limit ? RED : total >= limit - 100 ? YELLOW : GREEN;

@@ -137,6 +137,13 @@ public final class NoteIndex {
         : (node.range.start.isAfter(around) ? node.range.start : around);
   }
 
+  /** Open the requested date, including notes in supported nonstandard folders. */
+  public List<VaultRepository.Note> exactWindow(LocalDate date) throws IOException {
+    window(date, true);
+    if (!loaded.containsKey(date)) merge(between(date, date));
+    return List.copyOf(loaded.values());
+  }
+
   /** Reverse chronological note-name page, independent of the visible day window. */
   public List<VaultRepository.Note> before(LocalDate through, int count) throws IOException {
     if (count < 1) throw new IllegalArgumentException("Размер порции должен быть положительным");

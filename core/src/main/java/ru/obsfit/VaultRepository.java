@@ -2,6 +2,7 @@ package ru.obsfit;
 
 import java.io.IOException;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.util.*;
 
 /**
@@ -127,12 +128,34 @@ public final class VaultRepository {
     return noteIndex.window(around, refresh);
   }
 
+  public List<Note> exactWindow(LocalDate date) throws IOException {
+    return noteIndex.exactWindow(date);
+  }
+
   public List<Note> moreNotes(LocalDate around) throws IOException {
     return noteIndex.extend(around);
   }
 
   public List<Note> refreshNotes(LocalDate around) throws IOException {
     return noteIndex.refreshNearby(around);
+  }
+
+  /** Calendar reads use an independent index and leave the open day's cache alone. */
+  public Map<LocalDate, CalendarDay> calendarMonth(YearMonth month) throws IOException {
+    var notes = new NoteIndex(storage).between(month.atDay(1), month.atEndOfMonth());
+    if (notes.isEmpty()) return Map.of();
+    var catalog = VaultMarkdown.catalog(storage.read("Еда.md"));
+    Map<LocalDate, CalendarDay> result = new HashMap<>();
+    for (var note : notes) {
+      if (Thread.currentThread().isInterrupted()) throw new java.io.InterruptedIOException();
+      try {
+        var day = VaultMarkdown.day(storage.read(note.path), catalog);
+        result.put(note.date, new CalendarDay(day.total, day.dailyLimit));
+      } catch (java.io.FileNotFoundException missing) {
+        // Syncthing may remove a note between listing and reading.
+      }
+    }
+    return Map.copyOf(result);
   }
 
   public Snapshot load(Note note) throws IOException {

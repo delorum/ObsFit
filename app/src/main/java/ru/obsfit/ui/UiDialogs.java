@@ -43,20 +43,6 @@ public final class UiDialogs {
     dialog.show();
   }
 
-  public void dates(String[] labels, int current, IntConsumer selected) {
-    new MaterialAlertDialogBuilder(ui.activity)
-        .setTitle("Ближайшие заметки")
-        .setSingleChoiceItems(
-            labels,
-            current,
-            (dialog, index) -> {
-              dialog.dismiss();
-              selected.accept(index);
-            })
-        .setNegativeButton("Закрыть", null)
-        .show();
-  }
-
   public void workout(
       String title,
       SportsDiary.Exercise exercise,

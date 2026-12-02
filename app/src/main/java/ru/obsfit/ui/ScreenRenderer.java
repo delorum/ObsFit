@@ -48,7 +48,8 @@ public final class ScreenRenderer {
         subtitle = "Дневник питания";
         toolbar.add(new Ui.Action("≡", "Справочник еды", actions::openCatalog));
         toolbar.add(
-            new Ui.Action("↻", "Обновить данные и свернуть все разделы", actions::refreshDay));
+            new Ui.Action(
+                "↻", "Обновить данные и перейти к сегодняшнему дню", actions::refreshDay));
         toolbar.add(new Ui.Action("⚙", "Настройки", actions::openSettings));
       }
       case CALCULATOR -> {

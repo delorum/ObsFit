@@ -25,11 +25,13 @@ public final class MainActivity extends AppCompatActivity implements ScreenHost 
   private final AppController controller = new AppController();
   private final AppState state = controller.state;
   private final ExecutorService io = Executors.newSingleThreadExecutor();
+  private final ExecutorService calendarIo = Executors.newSingleThreadExecutor();
   private final Handler handler = new Handler(Looper.getMainLooper());
   private Ui ui;
   private UiDialogs dialogs;
   private ScreenRenderer renderer;
   private FoodHistory.Search historySearch;
+  private CalendarDialog calendarDialog;
   private SharedPreferences prefs;
   private VaultRepository repo;
   private SafVaultStorage storage;
@@ -119,13 +121,17 @@ public final class MainActivity extends AppCompatActivity implements ScreenHost 
             runOnUiThread(
                 () -> {
                   extendingNotes = false;
-                  if (!isDestroyed() && repo == source && !state.busy) {
+                  if (!isDestroyed()
+                      && repo == source
+                      && !state.busy
+                      && state.selected.equals(selected)) {
                     state.notes = notes;
                     ui.updateNavigation();
                     if (state.screen == AppState.Screen.DAY
+                        && state.day != null
                         && notes.stream().noneMatch(note -> note.date.equals(state.selected))) {
                       if (notes.isEmpty()) applyDay(new Loaded(notes, null), false);
-                      else reload(false);
+                      else reload();
                     }
                   }
                   if (!isDestroyed() && refreshNotesPending) prefetchNotes(false);
@@ -234,6 +240,8 @@ public final class MainActivity extends AppCompatActivity implements ScreenHost 
     handler.removeCallbacks(providerChanged);
     handler.removeCallbacks(mealClock);
     if (observer != null) observer.close();
+    if (calendarDialog != null) calendarDialog.dismiss();
+    calendarIo.shutdownNow();
     io.shutdown();
     super.onDestroy();
   }
@@ -387,7 +395,7 @@ public final class MainActivity extends AppCompatActivity implements ScreenHost 
     if (repo == null || state.busy) return;
     controller.collapseDaySections();
     redraw();
-    reload(true);
+    reload(LocalDate.now(), true, true);
   }
 
   @Override
@@ -417,16 +425,18 @@ public final class MainActivity extends AppCompatActivity implements ScreenHost 
           VaultRepository candidate = new VaultRepository(candidateStorage, backups);
           candidate.validateRoot();
           LocalDate wanted = saved == null ? LocalDate.now() : LocalDate.parse(saved.selected());
-          var notes = candidate.notes(wanted, true);
+          var notes = saved == null ? candidate.notes(wanted, true) : candidate.exactWindow(wanted);
           VaultRepository.Snapshot day = null;
           if (!notes.isEmpty()) {
             LocalDate selected =
                 notes.stream().anyMatch(n -> n.date.equals(wanted))
                     ? wanted
-                    : AppController.nearest(notes, wanted);
-            VaultRepository.Note note =
-                notes.stream().filter(n -> n.date.equals(selected)).findFirst().orElseThrow();
-            day = candidate.load(note);
+                    : saved == null ? AppController.nearest(notes, wanted) : null;
+            if (selected != null) {
+              var note =
+                  notes.stream().filter(n -> n.date.equals(selected)).findFirst().orElseThrow();
+              day = candidate.load(note);
+            }
           }
           return new Initial(
               candidateStorage,
@@ -475,21 +485,26 @@ public final class MainActivity extends AppCompatActivity implements ScreenHost 
             : null);
   }
 
-  private void reload(boolean rescan) {
+  private void reload() {
+    reload(state.selected, false, state.day == null);
+  }
+
+  private void reload(LocalDate selected, boolean rescan, boolean exact) {
     if (repo == null || state.busy) return;
-    LocalDate selected = state.selected;
+    boolean jump = exact && (!selected.equals(state.selected) || state.day == null || rescan);
     if (state.screen == AppState.Screen.DAY
         && state.day != null
         && state.selected.equals(state.day.note.date)) state.scrollY = ui.scroll.getScrollY();
     task(
         () -> {
-          var notes = repo.notes(selected, false);
+          var notes = jump ? repo.exactWindow(selected) : repo.notes(selected, false);
           if (notes.isEmpty()) return loaded(notes, null, rescan);
-          LocalDate date =
-              notes.stream().anyMatch(n -> n.date.equals(selected))
-                  ? selected
-                  : AppController.nearest(notes, selected);
-          var note = notes.stream().filter(n -> n.date.equals(date)).findFirst().orElseThrow();
+          var note = notes.stream().filter(n -> n.date.equals(selected)).findFirst().orElse(null);
+          if (note == null) {
+            if (exact) return loaded(notes, null, rescan);
+            LocalDate nearest = AppController.nearest(notes, selected);
+            note = notes.stream().filter(n -> n.date.equals(nearest)).findFirst().orElseThrow();
+          }
           VaultRepository.Snapshot day;
           try {
             day = repo.load(note);
@@ -497,6 +512,8 @@ public final class MainActivity extends AppCompatActivity implements ScreenHost 
             // Only a deleted selected note requires resolving a replacement before display.
             notes = repo.refreshNotes(selected);
             if (notes.isEmpty()) return loaded(notes, null, rescan);
+            var requested = notes.stream().filter(n -> n.date.equals(selected)).findFirst();
+            if (exact && requested.isEmpty()) return loaded(notes, null, rescan);
             LocalDate replacement = AppController.nearest(notes, selected);
             var replacementNote =
                 notes.stream().filter(n -> n.date.equals(replacement)).findFirst().orElseThrow();
@@ -504,7 +521,11 @@ public final class MainActivity extends AppCompatActivity implements ScreenHost 
           }
           return loaded(notes, day, rescan);
         },
-        data -> applyDay(data, rescan),
+        data -> {
+          if (!selected.equals(state.selected)) state.scrollY = 0;
+          state.selected = selected;
+          applyDay(data, rescan);
+        },
         rescan);
   }
 
@@ -533,38 +554,30 @@ public final class MainActivity extends AppCompatActivity implements ScreenHost 
     if (changed) redraw();
     else watchDay();
     if (forceRedraw) prefetchNotes(true);
-    else if (data.day() != null) prefetchNotes();
+    else prefetchNotes();
   }
 
   @Override
   public void openDay() {
     if (repo == null || state.busy) return;
-    reload(false);
+    reload();
   }
 
   @Override
   public void navigate(int delta) {
     if (state.busy || !controller.canNavigate(delta)) return;
     controller.navigate(delta);
-    reload(false);
+    reload();
   }
 
   @Override
   public void chooseDate() {
-    if (state.busy) return;
-    var notes = state.notes;
-    String[] labels = notes.stream().map(n -> n.date.toString()).toArray(String[]::new);
-    int selected = 0;
-    for (int i = 0; i < notes.size(); i++)
-      if (notes.get(i).date.equals(state.selected)) selected = i;
-    dialogs.dates(
-        labels,
-        selected,
-        index -> {
-          state.selected = notes.get(index).date;
-          state.scrollY = 0;
-          reload(false);
-        });
+    if (state.busy || repo == null) return;
+    var source = repo;
+    calendarDialog =
+        new CalendarDialog(
+            ui, calendarIo, source::calendarMonth, date -> reload(date, false, true));
+    calendarDialog.show(state.selected);
   }
 
   @Override
