@@ -5,6 +5,7 @@ import static ru.obsfit.CalendarDay.Status.*;
 
 import java.time.*;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import org.junit.Test;
 
@@ -30,7 +31,15 @@ public class CalendarDayTest {
             (path, text) -> {
               throw new AssertionError("Unexpected backup");
             });
-    var days = repo.calendarMonth(month);
+    var days = new HashMap<LocalDate, CalendarDay>();
+    repo.calendarMonth(
+        month,
+        (date, summary) -> {
+          assertEquals(
+              "Each mark must be emitted before the next note read", days.size() + 2, reads.size());
+          assertTrue(reads.get(reads.size() - 1).endsWith(date + ".md"));
+          assertNull(days.put(date, summary));
+        });
     assertEquals(6, days.size());
     assertEquals(
         List.of(BELOW_LIMIT, NEAR_LIMIT, NEAR_LIMIT, OVER_LIMIT, UNLOGGED, NEAR_LIMIT),

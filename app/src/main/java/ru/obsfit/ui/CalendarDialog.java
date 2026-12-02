@@ -17,6 +17,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.*;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Future;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import ru.obsfit.CalendarDay;
 import ru.obsfit.VaultMarkdown;
@@ -25,7 +26,7 @@ import ru.obsfit.VaultMarkdown;
 public final class CalendarDialog {
   @FunctionalInterface
   public interface Loader {
-    Map<LocalDate, CalendarDay> load(YearMonth month) throws IOException;
+    void load(YearMonth month, BiConsumer<LocalDate, CalendarDay> onDay) throws IOException;
   }
 
   private static final Locale RU = Locale.forLanguageTag("ru");
@@ -112,11 +113,19 @@ public final class CalendarDialog {
         executor.submit(
             () -> {
               try {
-                var days = loader.load(next);
+                loader.load(
+                    next,
+                    (date, day) ->
+                        ui.activity.runOnUiThread(
+                            () -> {
+                              if (!active(request)) return;
+                              var button = buttons.remove(date);
+                              if (button != null) mark(date, button, day);
+                            }));
                 ui.activity.runOnUiThread(
                     () -> {
                       if (!active(request)) return;
-                      buttons.forEach((date, button) -> mark(date, button, days.get(date)));
+                      buttons.forEach((date, button) -> markMissing(date, button));
                       message.setText(
                           "Зелёный — ниже нормы · жёлтый — у нормы\n"
                               + "Красный — превышение или 0 ккал");
@@ -177,12 +186,12 @@ public final class CalendarDialog {
     return buttons;
   }
 
+  private void markMissing(LocalDate date, MaterialButton button) {
+    button.setContentDescription(date.format(DATE) + ", нет заметки");
+  }
+
   private void mark(LocalDate date, MaterialButton button, CalendarDay day) {
     String description = date.format(DATE);
-    if (day == null) {
-      button.setContentDescription(description + ", нет заметки");
-      return;
-    }
     int color =
         switch (day.status()) {
           case BELOW_LIMIT -> GREEN;

@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.*;
+import java.util.function.BiConsumer;
 
 /**
  * Application persistence service: validation, optimistic concurrency, backups and partial-save
@@ -141,21 +142,20 @@ public final class VaultRepository {
   }
 
   /** Calendar reads use an independent index and leave the open day's cache alone. */
-  public Map<LocalDate, CalendarDay> calendarMonth(YearMonth month) throws IOException {
+  public void calendarMonth(YearMonth month, BiConsumer<LocalDate, CalendarDay> onDay)
+      throws IOException {
     var notes = new NoteIndex(storage).between(month.atDay(1), month.atEndOfMonth());
-    if (notes.isEmpty()) return Map.of();
+    if (notes.isEmpty()) return;
     var catalog = VaultMarkdown.catalog(storage.read("Еда.md"));
-    Map<LocalDate, CalendarDay> result = new HashMap<>();
     for (var note : notes) {
       if (Thread.currentThread().isInterrupted()) throw new java.io.InterruptedIOException();
       try {
         var day = VaultMarkdown.day(storage.read(note.path), catalog);
-        result.put(note.date, new CalendarDay(day.total, day.dailyLimit));
+        onDay.accept(note.date, new CalendarDay(day.total, day.dailyLimit));
       } catch (java.io.FileNotFoundException missing) {
         // Syncthing may remove a note between listing and reading.
       }
     }
-    return Map.copyOf(result);
   }
 
   public Snapshot load(Note note) throws IOException {
